@@ -9,13 +9,18 @@ const allowedMetrics = new Set(['Occupancy regression', 'Hourly seasonal baselin
 export async function POST(request: Request) {
   const connectionString = process.env.DATABASE_URL ?? process.env.POSTGRES_URL
   if (!connectionString) return NextResponse.json({ error: 'Database connection is not configured.' }, { status: 503 })
+  if (request.headers.get('origin') !== new URL(request.url).origin) {
+    return NextResponse.json({ error: 'Same-origin requests only.' }, { status: 403 })
+  }
 
   let body: unknown
   try {
     if (Number(request.headers.get('content-length') ?? 0) > 20_000) {
       return NextResponse.json({ error: 'Request is too large.' }, { status: 413 })
     }
-    body = await request.json()
+    const rawBody = await request.text()
+    if (rawBody.length > 20_000) return NextResponse.json({ error: 'Request is too large.' }, { status: 413 })
+    body = JSON.parse(rawBody)
   } catch {
     return NextResponse.json({ error: 'A valid JSON request is required.' }, { status: 400 })
   }

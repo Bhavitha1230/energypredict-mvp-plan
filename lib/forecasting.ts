@@ -23,6 +23,7 @@ export type ForecastResult = {
   history: ForecastPoint[]
   forecast: ForecastPoint[]
   metrics: ModelMetric[]
+  selectedModel: string
   occupancyCoverage: number
   rowCount: number
   missingWeather: number
@@ -109,20 +110,23 @@ export function analyzeEnergyRows(input: EnergyRow[]): ForecastResult {
     { name: 'Hourly seasonal baseline', ...metrics(actual, baselinePredictions) },
     { name: 'Weighted ensemble', ...metrics(actual, ensemblePredictions) },
   ].sort((a, b) => a.mae - b.mae)
+  const selectedModel = evaluated[0].name
+  const predictSelected = (row: EnergyRow, index: number) => {
+    if (selectedModel === 'Occupancy regression') return regression(row, index)
+    if (selectedModel === 'Hourly seasonal baseline') return hourMeans[hourOf(row)]
+    return 0.65 * regression(row, index) + 0.35 * hourMeans[hourOf(row)]
+  }
 
   const historyStart = Math.max(0, rows.length - 48)
   const history = rows.slice(historyStart).map((row, offset) => {
     const index = historyStart + offset
-    const predicted = 0.65 * regression(row, index) + 0.35 * hourMeans[hourOf(row)]
-    return { timestamp: row.timestamp, actual: row.energy, predicted, occupancy: occupancyFor(row, maxWifi) * 100 }
+    return { timestamp: row.timestamp, actual: row.energy, predicted: predictSelected(row, index), occupancy: occupancyFor(row, maxWifi) * 100 }
   })
   const lastTime = Date.parse(rows[rows.length - 1].timestamp)
   const forecast = Array.from({ length: 24 }, (_, step) => {
     const date = new Date(lastTime + (step + 1) * 3_600_000)
     const row: EnergyRow = { timestamp: date.toISOString(), energy: 0, temperature: averageTemp, wifi: null }
-    const baseline = hourMeans[date.getHours()]
-    const predicted = 0.65 * regression(row, rows.length + step) + 0.35 * baseline
-    return { timestamp: row.timestamp, predicted, occupancy: occupancyFor(row, maxWifi) * 100 }
+    return { timestamp: row.timestamp, predicted: predictSelected(row, rows.length + step), occupancy: occupancyFor(row, maxWifi) * 100 }
   })
   const occupiedRows = rows.filter((row) => row.wifi !== null).length
   const start = new Date(rows[0].timestamp).toLocaleDateString()
@@ -131,6 +135,7 @@ export function analyzeEnergyRows(input: EnergyRow[]): ForecastResult {
     history,
     forecast,
     metrics: evaluated,
+    selectedModel,
     occupancyCoverage: (occupiedRows / rows.length) * 100,
     rowCount: rows.length,
     missingWeather: rows.filter((row) => row.temperature === null).length,
