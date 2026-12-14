@@ -4,7 +4,7 @@ import { energyForecastRuns } from '@/lib/db/schema'
 
 export const runtime = 'nodejs'
 
-const allowedMetrics = new Set(['Occupancy regression', 'Hourly seasonal baseline', 'Weighted ensemble'])
+const allowedMetrics = new Set(['Occupancy regression', 'Hourly seasonal baseline', 'Weighted ensemble', 'XGBoost', 'LightGBM'])
 
 export async function POST(request: Request) {
   const connectionString = process.env.DATABASE_URL ?? process.env.POSTGRES_URL
@@ -30,7 +30,7 @@ export async function POST(request: Request) {
   const fileName = typeof input.fileName === 'string' ? input.fileName.trim().slice(0, 120) : ''
   const rowCount = input.rowCount
   const metrics = input.metrics
-  if (!fileName || typeof rowCount !== 'number' || !Number.isInteger(rowCount) || rowCount < 24 || rowCount > 2_000_000 || !Array.isArray(metrics) || metrics.length !== 3) {
+  if (!fileName || typeof rowCount !== 'number' || !Number.isInteger(rowCount) || rowCount < 24 || rowCount > 2_000_000 || !Array.isArray(metrics) || metrics.length < 3 || metrics.length > 5) {
     return NextResponse.json({ error: 'Forecast metadata did not pass validation.' }, { status: 400 })
   }
 

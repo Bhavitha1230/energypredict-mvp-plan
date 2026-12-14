@@ -2,6 +2,9 @@
 
 # dependencies
 /node_modules
+/ml-service/.venv/
+/ml-service/**/__pycache__/
+*.py[cod]
 
 # next.js
 /.next/

@@ -30,6 +30,28 @@ export type ForecastResult = {
   dateRange: string
 }
 
+type BoostedModelResult = Pick<ForecastResult, 'history' | 'forecast' | 'metrics' | 'selectedModel'>
+
+export async function addBoostedModelAdapters(rows: EnergyRow[], baseline: ForecastResult): Promise<ForecastResult> {
+  const response = await fetch('/api/forecast-models', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ rows }),
+  })
+  const payload = await response.json() as BoostedModelResult & { error?: string }
+  if (!response.ok) throw new Error(payload.error ?? 'Boosted model evaluation failed.')
+  const metrics = [...baseline.metrics, ...payload.metrics].sort((a, b) => a.mae - b.mae)
+  const selected = metrics[0]
+  const selectedIsBoosted = selected.name === 'XGBoost' || selected.name === 'LightGBM'
+  return {
+    ...baseline,
+    metrics,
+    selectedModel: selected.name,
+    history: selectedIsBoosted ? payload.history : baseline.history,
+    forecast: selectedIsBoosted ? payload.forecast : baseline.forecast,
+  }
+}
+
 const hourOf = (row: EnergyRow) => new Date(row.timestamp).getHours()
 const dayOfWeek = (row: EnergyRow) => new Date(row.timestamp).getDay()
 
