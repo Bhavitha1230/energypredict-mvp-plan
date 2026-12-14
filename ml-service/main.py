@@ -75,12 +75,13 @@ def build_models(seed: int) -> dict[str, object]:
     }
 
 
-def model_metrics(actual: np.ndarray, predicted: np.ndarray) -> dict[str, float]:
+def model_metrics(actual: np.ndarray, predicted: np.ndarray) -> dict[str, float | None]:
     errors = actual - predicted
+    actual_total = float(np.sum(np.abs(actual)))
     return {
         "mae": float(np.mean(np.abs(errors))),
         "rmse": float(np.sqrt(np.mean(errors**2))),
-        "mape": float(np.mean(np.abs(errors) / np.maximum(np.abs(actual), 0.01)) * 100),
+        "wape": float(np.sum(np.abs(errors)) / actual_total * 100) if actual_total > 0 else None,
     }
 
 

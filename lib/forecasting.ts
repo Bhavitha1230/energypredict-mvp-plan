@@ -16,7 +16,7 @@ export type ModelMetric = {
   name: string
   mae: number
   rmse: number
-  mape: number
+  wape: number | null
 }
 
 export type ForecastResult = {
@@ -99,10 +99,12 @@ function fitLinear(rows: EnergyRow[], maxWifi: number, averageTemp: number) {
 
 function metrics(actual: number[], predicted: number[]): Omit<ModelMetric, 'name'> {
   const errors = actual.map((value, index) => value - predicted[index])
+  const actualTotal = actual.reduce((sum, value) => sum + Math.abs(value), 0)
+  const absoluteErrorTotal = errors.reduce((sum, value) => sum + Math.abs(value), 0)
   return {
-    mae: errors.reduce((sum, value) => sum + Math.abs(value), 0) / errors.length,
+    mae: absoluteErrorTotal / errors.length,
     rmse: Math.sqrt(errors.reduce((sum, value) => sum + value * value, 0) / errors.length),
-    mape: (errors.reduce((sum, value, index) => sum + Math.abs(value) / Math.max(Math.abs(actual[index]), 0.01), 0) / errors.length) * 100,
+    wape: actualTotal > 0 ? (absoluteErrorTotal / actualTotal) * 100 : null,
   }
 }
 
