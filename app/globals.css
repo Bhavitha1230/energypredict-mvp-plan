@@ -65,7 +65,10 @@ button:disabled { cursor: not-allowed; opacity: .6; }
 .side-nav { display: flex; flex-direction: column; gap: 4px; }
 .nav-item { display: flex; min-height: 41px; align-items: center; gap: 11px; padding: 0 11px; border: 0; border-radius: 7px; background: transparent; color: #60716e; text-align: left; cursor: pointer; }
 .nav-item > span:nth-of-type(1) { flex: 1; }
+.nav-item:disabled { opacity: .48; cursor: not-allowed; }
 .nav-item:hover { background: var(--canvas); color: var(--ink); }
+.nav-item:disabled:hover { background: transparent; color: #60716e; }
+.file-check-pending { color: var(--slate); }
 .nav-active { background: #e8f1ef; color: var(--teal); font-weight: 640; }
 .nav-count, .nav-step { display: grid; min-width: 20px; height: 20px; place-items: center; border-radius: 6px; background: var(--paper); color: var(--slate); font-size: 10px; }
 .nav-step { background: transparent; }

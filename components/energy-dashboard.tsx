@@ -22,6 +22,17 @@ const NAV_ITEMS: { label: Section; icon: typeof Activity }[] = [
   { label: 'Reports', icon: FileSpreadsheet },
 ]
 
+const EMPTY_RESULT: ForecastResult = {
+  history: [],
+  forecast: [],
+  metrics: [],
+  selectedModel: '',
+  occupancyCoverage: 0,
+  rowCount: 0,
+  missingWeather: 0,
+  dateRange: 'Upload a dataset to begin',
+}
+
 const number = (value: number, digits = 1) => value.toLocaleString(undefined, { maximumFractionDigits: digits, minimumFractionDigits: digits })
 const timeLabel = (value: string) => new Date(value).toLocaleTimeString([], { hour: 'numeric', hour12: true })
 const dateLabel = (value: string) => new Date(value).toLocaleDateString([], { month: 'short', day: 'numeric' })
@@ -64,20 +75,19 @@ function MetricCard({ label, value, detail, icon: Icon }: { label: string; value
 
 export function EnergyDashboard() {
   const fileInput = useRef<HTMLInputElement>(null)
-  const [rows, setRows] = useState<EnergyRow[]>(() => createDemoRows())
-  const [fileName, setFileName] = useState('campus-energy-march.csv')
-  const [active, setActive] = useState<Section>('Overview')
+  const [rows, setRows] = useState<EnergyRow[]>([])
+  const [fileName, setFileName] = useState('')
+  const [active, setActive] = useState<Section>('Data & uploads')
   const [notice, setNotice] = useState('')
   const [saving, setSaving] = useState(false)
   const [trainingModels, setTrainingModels] = useState(false)
   const [boostedModelsReady, setBoostedModelsReady] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [mobileNav, setMobileNav] = useState(false)
-  const [result, setResult] = useState<ForecastResult>(() => analyzeEnergyRows(createDemoRows()))
-  const [savedAt, setSavedAt] = useState('')
-  const [sourceKind, setSourceKind] = useState<'demo' | 'upload'>('demo')
+  const [result, setResult] = useState<ForecastResult>(EMPTY_RESULT)
+  const [sourceKind, setSourceKind] = useState<'none' | 'demo' | 'upload'>('none')
 
-  const bestModel = result.metrics[0]
+  const bestModel = result.metrics[0] ?? { name: '—', mae: 0, rmse: 0, mape: 0 }
   const averageEnergy = useMemo(() => rows.reduce((sum, row) => sum + row.energy, 0) / Math.max(rows.length, 1), [rows])
   const averageOccupancy = useMemo(() => {
     const observed = rows.filter((row) => row.wifi !== null)
@@ -98,7 +108,7 @@ export function EnergyDashboard() {
     const maximum = Math.max(1, ...buckets)
     return buckets.map((value) => Math.round(12 + (value / maximum) * 42))
   }, [rows, averageOccupancy])
-  const peakForecast = Math.max(...result.forecast.map((point) => point.predicted))
+  const peakForecast = Math.max(0, ...result.forecast.map((point) => point.predicted))
 
   async function acceptFile(file?: File) {
     if (!file) return
@@ -111,7 +121,6 @@ export function EnergyDashboard() {
       setResult(analyzed)
       setFileName(file.name.slice(0, 120))
       setSourceKind('upload')
-      setSavedAt('')
       setBoostedModelsReady(false)
       setActive('Overview')
       setSaving(true)
@@ -124,20 +133,10 @@ export function EnergyDashboard() {
         setNotice('XGBoost and LightGBM evaluated on the chronological holdout.')
       } catch (error) {
         setNotice(error instanceof Error ? `${error.message} The local baseline forecast is still available.` : 'Boosted models could not run. The local baseline forecast is still available.')
-      } finally { setTrainingModels(false) }
-      try {
-        const response = await fetch('/api/forecast-runs', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ fileName: file.name.slice(0, 120), rowCount: analyzed.rowCount, metrics: analyzed.metrics }),
-        })
-        const payload = await response.json()
-        if (!response.ok) throw new Error(payload.error ?? 'Forecast summary could not be saved.')
-        setSavedAt(new Date(payload.createdAt).toLocaleString())
-        setNotice((current) => current.startsWith('XGBoost and LightGBM evaluated') ? `${current} Summary saved to Neon; uploaded rows remain in this browser.` : `${current} Summary saved to Neon.`)
-      } catch (error) {
-        setNotice((current) => `${current} ${error instanceof Error ? error.message : 'Forecast summary could not be saved.'}`)
-      } finally { setSaving(false) }
+      } finally {
+        setTrainingModels(false)
+        setSaving(false)
+      }
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'The CSV could not be processed.')
     }
@@ -150,7 +149,6 @@ export function EnergyDashboard() {
     setResult(baseline)
     setFileName('campus-energy-march.csv')
     setSourceKind('demo')
-    setSavedAt('')
     setBoostedModelsReady(false)
     setActive('Overview')
     setTrainingModels(true)
@@ -209,7 +207,15 @@ export function EnergyDashboard() {
     URL.revokeObjectURL(url)
   }
 
-  function navigate(section: Section) { setActive(section); setMobileNav(false) }
+  function navigate(section: Section) {
+    if (sourceKind === 'none' && section !== 'Data & uploads') {
+      setActive('Data & uploads')
+      setNotice('Upload your own CSV or load the demo dataset to view dashboard results.')
+    } else {
+      setActive(section)
+    }
+    setMobileNav(false)
+  }
 
   return (
     <div className="app-shell">
@@ -221,7 +227,7 @@ export function EnergyDashboard() {
         <div className="building-picker"><span className="building-avatar">N</span><span className="building-name"><strong>North Campus</strong><small>Building portfolio</small></span></div>
         <div className="nav-label">ANALYTICS</div>
         <nav className="side-nav" aria-label="Main navigation">
-          {NAV_ITEMS.map(({ label, icon: Icon }) => <button key={label} type="button" onClick={() => navigate(label)} className={`nav-item ${active === label ? 'nav-active' : ''}`} aria-current={active === label ? 'page' : undefined}><Icon size={18} strokeWidth={1.7} /><span>{label}</span>{label === 'Data & uploads' && <span className="nav-count">{sourceKind === 'upload' ? '1' : '0'}</span>}</button>)}
+          {NAV_ITEMS.map(({ label, icon: Icon }) => <button key={label} type="button" onClick={() => navigate(label)} className={`nav-item ${active === label ? 'nav-active' : ''}`} disabled={sourceKind === 'none' && label !== 'Data & uploads'} aria-current={active === label ? 'page' : undefined}><Icon size={18} strokeWidth={1.7} /><span>{label}</span>{label === 'Data & uploads' && <span className="nav-count">{sourceKind === 'none' ? '0' : '1'}</span>}</button>)}
         </nav>
         <div className="sidebar-spacer" />
         <section className="sidebar-status"><div className="status-dot" /><span>Forecast engine ready</span><small>Occupancy features enabled</small></section>
@@ -238,7 +244,7 @@ export function EnergyDashboard() {
           {notice && <div className="notice" role="status"><span>{saving && <LoaderCircle className="save-spinner" size={14} />}{notice}</span><button type="button" onClick={() => setNotice('')} aria-label="Dismiss message"><X size={15} /></button></div>}
           {active === 'Overview' && <>
             <div className="page-heading"><div><div className="eyebrow"><span className="eyebrow-dot" /> BUILDING INTELLIGENCE</div><h1>Energy overview</h1><p>Forecast consumption with occupancy in the loop.</p></div><div className="heading-actions"><button className="button button-secondary" onClick={downloadReport}><ArrowDownToLine size={16} /> Export report</button><button className="button button-primary" onClick={() => navigate('Data & uploads')}><Upload size={16} /> Upload data</button></div></div>
-            <div className="overview-toolbar"><span className="range-label"><CalendarDays size={15} /> {result.dateRange}</span><span className={`source-pill ${sourceKind === 'upload' ? 'source-upload' : ''}`}><span />{sourceKind === 'upload' ? 'Your dataset' : 'Interactive demo data'}</span></div>
+            <div className="overview-toolbar"><span className="range-label"><CalendarDays size={15} /> {result.dateRange}</span><span className={`source-pill ${sourceKind === 'upload' ? 'source-upload' : ''}`}><span />{sourceKind === 'upload' ? 'Your dataset' : sourceKind === 'demo' ? 'Interactive demo data' : 'No dataset loaded'}</span></div>
             <section className="metric-grid" aria-label="Key metrics">
               <MetricCard label="Average hourly use" value={`${number(averageEnergy)} kWh`} detail="Across all valid readings" icon={Activity} />
               <MetricCard label="Forecast horizon" value="24 hours" detail={`${number(peakForecast)} kWh peak expected`} icon={CalendarDays} />
@@ -250,12 +256,12 @@ export function EnergyDashboard() {
               <section className="panel model-panel"><div className="panel-heading"><div><h2>Model breakdown</h2><p>Evaluated on unseen holdout rows</p></div><button className="text-link" type="button" onClick={() => navigate('Model analysis')}>Compare models <ArrowRight size={14} /></button></div><div className="model-table"><div className="model-row model-table-head"><span>MODEL</span><span>MAE</span><span>RMSE</span><span>MAPE</span></div>{result.metrics.map((metric, index) => <div key={metric.name} className="model-row"><span className="model-name"><i className={`model-rank rank-${index + 1}`} />{metric.name}{index === 0 && <b>BEST</b>}</span><span>{number(metric.mae)}</span><span>{number(metric.rmse)}</span><span>{number(metric.mape)}%</span></div>)}</div></section>
               <section className="panel occupancy-panel"><div className="panel-heading"><div><h2>Occupancy signal</h2><p>Wi-Fi access point activity</p></div><span className="signal-icon"><Users size={16} /></span></div><div className="occupancy-body"><div className="occupancy-score">{Math.round(averageOccupancy || result.occupancyCoverage)}<small>{averageOccupancy ? 'devices avg.' : '% data coverage'}</small></div><div className="occupancy-bars" aria-label="Hourly occupancy pattern">{occupancyProfile.map((height, index) => <span key={index} title={`${index * 2}:00 occupancy activity`} style={{ height: `${height}%` }} />)}</div></div><div className="occupancy-foot"><span><i className="tiny-dot" /> Wi-Fi connection counts</span><button type="button" onClick={() => navigate('Data & uploads')}>View source <ArrowRight size={13} /></button></div></section>
             </div>
-            <div className="footnote"><Sparkles size={14} /> Occupancy-aware regression and seasonal benchmark · {result.rowCount.toLocaleString()} hourly records{savedAt ? ` · Saved ${savedAt}` : ''}</div>
+            <div className="footnote"><Sparkles size={14} /> Occupancy-aware regression and seasonal benchmark · {result.rowCount.toLocaleString()} hourly records · Data stays in this browser session</div>
           </>}
-          {active === 'Data & uploads' && <section className="section-page"><div className="page-heading"><div><div className="eyebrow">DATA PIPELINE</div><h1>Data & uploads</h1><p>The original CSV stays in this browser session; validated readings are sent to the Python service for boosted-model evaluation.</p></div><button className="button button-secondary" onClick={downloadTemplate}><ArrowDownToLine size={16} /> CSV template</button></div><div className={`upload-zone ${dragging ? 'upload-dragging' : ''}`} onDragOver={(event) => { event.preventDefault(); setDragging(true) }} onDragLeave={() => setDragging(false)} onDrop={(event) => { event.preventDefault(); setDragging(false); void acceptFile(event.dataTransfer.files[0]) }}><input ref={fileInput} type="file" accept=".csv,text/csv" className="sr-only" aria-label="Choose an energy dataset CSV" onChange={(event) => { void acceptFile(event.target.files?.[0]); event.currentTarget.value = '' }} /><div className="upload-icon"><Upload size={22} /></div><h2>Upload your hourly data</h2><p>Drop a CSV here, or choose a file from your computer.</p><button className="button button-primary" onClick={() => fileInput.current?.click()}><Upload size={16} /> Choose CSV file</button><small>CSV up to 20 MB · at least 24 hourly rows</small></div><section className="panel dataset-panel"><div className="panel-heading"><div><h2>Current dataset</h2><p>Recognized fields: timestamp + energy are required; temperature and Wi-Fi are optional.</p></div><button type="button" className="text-link" onClick={loadDemo}>Load demo dataset <ArrowRight size={14} /></button></div><div className="dataset-file"><span className="file-icon"><FileSpreadsheet size={18} /></span><span className="dataset-file-main"><strong>{fileName}</strong><small>{sourceKind === 'demo' ? 'Generated demo data' : 'Uploaded and processed in this session'}</small></span><span className="file-rows">{result.rowCount.toLocaleString()} rows</span><span className="file-check"><Check size={15} /> Ready</span></div><div className="field-chips"><span><i className="field-dot field-green" />Timestamp</span><span><i className="field-dot field-green" />Energy</span><span><i className={result.missingWeather ? 'field-dot field-amber' : 'field-dot field-green'} />Temperature {result.missingWeather ? '· estimated' : ''}</span><span><i className={result.occupancyCoverage ? 'field-dot field-green' : 'field-dot field-amber'} />Wi-Fi occupancy {result.occupancyCoverage ? `· ${Math.round(result.occupancyCoverage)}% coverage` : '· calendar proxy'}</span></div></section><div className="pipeline-strip"><div><span className="pipeline-step">1</span><span><strong>Clean</strong><small>Skip invalid rows</small></span></div><ArrowRight size={16} /><div><span className="pipeline-step">2</span><span><strong>Align</strong><small>Sort by timestamp</small></span></div><ArrowRight size={16} /><div><span className="pipeline-step">3</span><span><strong>Estimate</strong><small>Wi-Fi or calendar</small></span></div><ArrowRight size={16} /><div><span className="pipeline-step">4</span><span><strong>Forecast</strong><small>24 hours ahead</small></span></div></div></section>}
+          {active === 'Data & uploads' && <section className="section-page"><div className="page-heading"><div><div className="eyebrow">DATA PIPELINE</div><h1>Data & uploads</h1><p>Your CSV is parsed in this browser. Validated readings go to the model service for analysis; uploads and reports are not saved to an account.</p></div><button className="button button-secondary" onClick={downloadTemplate}><ArrowDownToLine size={16} /> CSV template</button></div><div className={`upload-zone ${dragging ? 'upload-dragging' : ''}`} onDragOver={(event) => { event.preventDefault(); setDragging(true) }} onDragLeave={() => setDragging(false)} onDrop={(event) => { event.preventDefault(); setDragging(false); void acceptFile(event.dataTransfer.files[0]) }}><input ref={fileInput} type="file" accept=".csv,text/csv" className="sr-only" aria-label="Choose an energy dataset CSV" onChange={(event) => { void acceptFile(event.target.files?.[0]); event.currentTarget.value = '' }} /><div className="upload-icon"><Upload size={22} /></div><h2>Upload your hourly data</h2><p>Drop a CSV here, or choose a file from your computer.</p><button className="button button-primary" onClick={() => fileInput.current?.click()}><Upload size={16} /> Choose CSV file</button><small>CSV up to 20 MB · at least 24 hourly rows</small></div><section className="panel dataset-panel"><div className="panel-heading"><div><h2>Current dataset</h2><p>Recognized fields: timestamp + energy are required; temperature and Wi-Fi are optional.</p></div><button type="button" className="text-link" onClick={loadDemo}>Load demo dataset <ArrowRight size={14} /></button></div><div className="dataset-file"><span className="file-icon"><FileSpreadsheet size={18} /></span><span className="dataset-file-main"><strong>{fileName || 'No dataset uploaded'}</strong><small>{sourceKind === 'demo' ? 'Generated demo data' : sourceKind === 'upload' ? 'Uploaded and processed in this browser session' : 'Choose a CSV or load the demo dataset to begin'}</small></span><span className="file-rows">{result.rowCount.toLocaleString()} rows</span><span className={`file-check ${sourceKind === 'none' ? 'file-check-pending' : ''}`}>{sourceKind === 'none' ? 'Waiting for data' : <><Check size={15} /> Ready</>}</span></div><div className="field-chips"><span><i className={sourceKind === 'none' ? 'field-dot field-amber' : 'field-dot field-green'} />Timestamp</span><span><i className={sourceKind === 'none' ? 'field-dot field-amber' : 'field-dot field-green'} />Energy</span><span><i className={result.missingWeather || sourceKind === 'none' ? 'field-dot field-amber' : 'field-dot field-green'} />Temperature {result.missingWeather ? '· estimated' : ''}</span><span><i className={result.occupancyCoverage ? 'field-dot field-green' : 'field-dot field-amber'} />Wi-Fi occupancy {result.occupancyCoverage ? `· ${Math.round(result.occupancyCoverage)}% coverage` : '· calendar proxy'}</span></div></section><div className="pipeline-strip"><div><span className="pipeline-step">1</span><span><strong>Clean</strong><small>Skip invalid rows</small></span></div><ArrowRight size={16} /><div><span className="pipeline-step">2</span><span><strong>Align</strong><small>Sort by timestamp</small></span></div><ArrowRight size={16} /><div><span className="pipeline-step">3</span><span><strong>Estimate</strong><small>Wi-Fi or calendar</small></span></div><ArrowRight size={16} /><div><span className="pipeline-step">4</span><span><strong>Forecast</strong><small>24 hours ahead</small></span></div></div></section>}
           {active === 'Model analysis' && <section className="section-page"><div className="page-heading"><div><div className="eyebrow">EVALUATION</div><h1>Model analysis</h1><p>Compare baseline and boosted-tree models using a chronological holdout.</p></div><div className="heading-actions"><span className="holdout-badge"><Check size={14} /> 80 / 20 time split</span><button className="button button-secondary" type="button" onClick={() => void trainBoostedModels()} disabled={trainingModels}>{trainingModels ? <LoaderCircle className="save-spinner" size={15} /> : <Activity size={15} />} {boostedModelsReady ? 'Retrain tree models' : 'Train XGBoost + LightGBM'}</button></div></div><section className="panel model-analysis-panel"><div className="panel-heading"><div><h2>Holdout performance</h2><p>Lower error indicates a closer prediction. Metrics use {result.rowCount - Math.floor(result.rowCount * 0.8)} unseen readings.</p></div><span className="best-chip">BEST · {bestModel.name}</span></div><div className="analysis-table"><div className="analysis-row analysis-head"><span>MODEL</span><span>MAE <small>kWh</small></span><span>RMSE <small>kWh</small></span><span>MAPE</span></div>{result.metrics.map((metric, index) => <div key={metric.name} className={`analysis-row ${index === 0 ? 'winning-row' : ''}`}><span><i className={`model-rank rank-${index + 1}`} /><strong>{metric.name}</strong>{index === 0 && <b>BEST</b>}</span><span><strong>{number(metric.mae)}</strong><div className="metric-track"><i style={{ width: `${Math.max(6, 100 * metric.mae / Math.max(result.metrics[0].mae, ...result.metrics.map((item) => item.mae)))}%` }} /></div></span><span>{number(metric.rmse)}</span><span>{number(metric.mape)}%</span></div>)}</div></section><div className="analysis-notes"><article className="note-card"><span className="note-symbol"><Activity size={18} /></span><div><strong>Occupancy-aware regression</strong><p>Gradient-trained regression features include hour, day, outdoor temperature and estimated occupancy. Wi-Fi counts are normalized to the dataset range.</p></div></article><article className="note-card"><span className="note-symbol note-symbol-neutral"><CalendarDays size={18} /></span><div><strong>Hourly seasonal baseline</strong><p>Predicts each hour using the training-set mean for that same hour of day. A simple benchmark for daily operating cycles.</p></div></article><article className="note-card"><span className="note-symbol"><Layers3 size={18} /></span><div><strong>Weighted ensemble</strong><p>Blends occupancy regression (65%) with the hourly baseline (35%). The final model is selected using holdout MAE.</p></div></article></div><div className="mvp-caveat"><CloudSun size={17} /><p><strong>Boosted-tree adapters:</strong> XGBoost and LightGBM run in the Python model service and are evaluated on the same chronological holdout as the local baselines.</p></div></section>}
           {active === 'Forecast' && <section className="section-page"><div className="page-heading"><div><div className="eyebrow">NEXT 24 HOURS</div><h1>Energy forecast</h1><p>Hourly outlook from the model with the lowest holdout MAE: {result.selectedModel}.</p></div><button className="button button-secondary" onClick={downloadReport}><ArrowDownToLine size={16} /> Export forecast</button></div><section className="panel forecast-panel"><div className="panel-heading"><div><h2>Projected hourly consumption</h2><p>Forecast begins one hour after the final dataset reading.</p></div><span className="forecast-tag"><span /> 24-hour outlook</span></div><div className="chart-legend"><span><i className="legend-dot legend-predicted" /> Predicted energy</span></div><LineChart points={result.forecast} showActual={false} /></section><div className="forecast-summary"><article><span>24h forecast average</span><strong>{number(result.forecast.reduce((sum, point) => sum + point.predicted, 0) / result.forecast.length)} kWh</strong></article><article><span>Expected peak</span><strong>{number(peakForecast)} kWh</strong><small>{timeLabel(result.forecast.find((point) => point.predicted === peakForecast)?.timestamp ?? result.forecast[0].timestamp)}</small></article><article><span>Forecast model</span><strong>{result.selectedModel}</strong><small>Lowest holdout MAE</small></article></div><section className="panel forecast-table-panel"><div className="panel-heading"><div><h2>Hourly schedule</h2><p>Estimated occupancy is based on calendar patterns for future timestamps.</p></div></div><div className="forecast-table-wrap"><table className="forecast-table"><thead><tr><th>TIME</th><th>ENERGY FORECAST</th><th>OCCUPANCY ESTIMATE</th><th>DEMAND</th></tr></thead><tbody>{result.forecast.slice(0, 12).map((point) => <tr key={point.timestamp}><td>{dateLabel(point.timestamp)} · {timeLabel(point.timestamp)}</td><td>{number(point.predicted)} kWh</td><td>{Math.round(point.occupancy)}%</td><td><span className={`demand-pill ${point.predicted > peakForecast * 0.8 ? 'demand-high' : ''}`}>{point.predicted > peakForecast * 0.8 ? 'Elevated' : 'Typical'}</span></td></tr>)}</tbody></table></div></section></section>}
-          {active === 'Reports' && <section className="section-page"><div className="page-heading"><div><div className="eyebrow">FORECAST OUTPUT</div><h1>Reports</h1><p>Export an auditable CSV of recent actuals and the next-day forecast.</p></div><button className="button button-primary" onClick={downloadReport}><ArrowDownToLine size={16} /> Download CSV report</button></div><section className="panel report-card"><div className="report-art"><BarChart3 size={27} /><span>CSV</span></div><div className="report-info"><span className="eyebrow">ENERGY PREDICTION REPORT</span><h2>{fileName.replace(/\.csv$/i, '')} · forecast summary</h2><p>CSV includes recent actual/predicted comparisons, a 24-hour forecast, occupancy estimates and holdout model metrics. Source rows stay in this browser.</p><div className="report-meta"><span><Database size={14} /> {result.rowCount.toLocaleString()} input rows</span><span><Activity size={14} /> {result.metrics.length} models evaluated</span><span><Check size={14} /> {savedAt ? 'Summary saved to Neon' : 'Session report ready'}</span></div></div><button type="button" className="icon-button report-download" aria-label="Download report" onClick={downloadReport}><ArrowDownToLine size={17} /></button></section><section className="panel report-metrics"><div className="panel-heading"><div><h2>Included performance summary</h2><p>Chronological holdout metrics, sorted by MAE.</p></div></div><div className="report-metric-list">{result.metrics.map((metric, index) => <div key={metric.name}><span className="metric-place">0{index + 1}</span><strong>{metric.name}</strong><span>{number(metric.mae)} kWh MAE</span><span>{number(metric.rmse)} kWh RMSE</span></div>)}</div></section><div className="report-footnote"><span className="status-dot" /> Source data is kept in the current browser session only. The database stores a compact metrics summary.</div></section>}
+          {active === 'Reports' && <section className="section-page"><div className="page-heading"><div><div className="eyebrow">FORECAST OUTPUT</div><h1>Reports</h1><p>Export an auditable CSV of recent actuals and the next-day forecast.</p></div><button className="button button-primary" onClick={downloadReport}><ArrowDownToLine size={16} /> Download CSV report</button></div><section className="panel report-card"><div className="report-art"><BarChart3 size={27} /><span>CSV</span></div><div className="report-info"><span className="eyebrow">ENERGY PREDICTION REPORT</span><h2>{fileName.replace(/\.csv$/i, '')} · forecast summary</h2><p>The source CSV is not stored. Its readings are sent to the model service for analysis; the report is generated in this browser.</p><div className="report-meta"><span><Database size={14} /> {result.rowCount.toLocaleString()} input rows</span><span><Activity size={14} /> {result.metrics.length} models evaluated</span><span><Check size={14} /> Session report ready</span></div></div><button type="button" className="icon-button report-download" aria-label="Download report" onClick={downloadReport}><ArrowDownToLine size={17} /></button></section><section className="panel report-metrics"><div className="panel-heading"><div><h2>Included performance summary</h2><p>Chronological holdout metrics, sorted by MAE.</p></div></div><div className="report-metric-list">{result.metrics.map((metric, index) => <div key={metric.name}><span className="metric-place">0{index + 1}</span><strong>{metric.name}</strong><span>{number(metric.mae)} kWh MAE</span><span>{number(metric.rmse)} kWh RMSE</span></div>)}</div></section><div className="report-footnote"><span className="status-dot" /> Uploaded files and reports are not saved. Readings are used for analysis only; exports are generated in this browser.</div></section>}
           <footer className="app-footer"><span>EnergyPredict <i /> MVP</span><span>Occupancy-aware building forecasting</span><button type="button" onClick={() => navigate('Data & uploads')}>Data documentation <ArrowRight size={13} /></button></footer>
         </div>
       </main>
