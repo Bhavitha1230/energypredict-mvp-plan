@@ -151,12 +151,10 @@ export function analyzeEnergyRows(input: EnergyRow[]): ForecastResult {
     return { timestamp: row.timestamp, predicted: predictSelected(row, rows.length + step), occupancy: occupancyFor(row, maxWifi) * 100 }
   })
   const occupiedRows = rows.filter((row) => row.wifi !== null).length
-  const formatDate = (timestamp: string) => new Intl.DateTimeFormat('en-US', {
-    month: 'numeric',
-    day: 'numeric',
-    year: 'numeric',
-    timeZone: 'UTC',
-  }).format(new Date(timestamp))
+  const formatDate = (timestamp: string) => {
+    const date = new Date(timestamp)
+    return `${date.getUTCMonth() + 1}/${date.getUTCDate()}/${date.getUTCFullYear()}`
+  }
   const start = formatDate(rows[0].timestamp)
   const end = formatDate(rows[rows.length - 1].timestamp)
   return {
