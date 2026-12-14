@@ -151,8 +151,14 @@ export function analyzeEnergyRows(input: EnergyRow[]): ForecastResult {
     return { timestamp: row.timestamp, predicted: predictSelected(row, rows.length + step), occupancy: occupancyFor(row, maxWifi) * 100 }
   })
   const occupiedRows = rows.filter((row) => row.wifi !== null).length
-  const start = new Date(rows[0].timestamp).toLocaleDateString()
-  const end = new Date(rows[rows.length - 1].timestamp).toLocaleDateString()
+  const formatDate = (timestamp: string) => new Intl.DateTimeFormat('en-US', {
+    month: 'numeric',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(timestamp))
+  const start = formatDate(rows[0].timestamp)
+  const end = formatDate(rows[rows.length - 1].timestamp)
   return {
     history,
     forecast,
