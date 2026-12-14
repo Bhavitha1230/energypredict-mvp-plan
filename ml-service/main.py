@@ -113,14 +113,14 @@ def forecast(
     if len(set(timestamps)) != len(timestamps):
         raise HTTPException(status_code=422, detail="Timestamps must be unique.")
 
-    wifi_values = [row.wifi for row in rows if row.wifi is not None]
-    max_wifi = max([1.0, *wifi_values])
-    temperatures = [row.temperature for row in rows if row.temperature is not None]
-    average_temp = float(np.mean(temperatures)) if temperatures else 18.0
     split = max(12, min(len(rows) - 1, int(len(rows) * 0.8)))
     training, holdout = rows[:split], rows[split:]
-    train_x = feature_matrix(training, max_wifi, average_temp, 0)
-    holdout_x = feature_matrix(holdout, max_wifi, average_temp, split)
+    train_wifi_values = [row.wifi for row in training if row.wifi is not None]
+    train_max_wifi = max([1.0, *train_wifi_values])
+    train_temperatures = [row.temperature for row in training if row.temperature is not None]
+    train_average_temp = float(np.mean(train_temperatures)) if train_temperatures else 18.0
+    train_x = feature_matrix(training, train_max_wifi, train_average_temp, 0)
+    holdout_x = feature_matrix(holdout, train_max_wifi, train_average_temp, split)
     actual = np.asarray([row.energy for row in holdout], dtype=np.float64)
 
     evaluations: list[dict[str, object]] = []
@@ -131,6 +131,10 @@ def forecast(
     evaluations.sort(key=lambda item: float(item["mae"]))
     selected_name = str(evaluations[0]["name"])
 
+    wifi_values = [row.wifi for row in rows if row.wifi is not None]
+    max_wifi = max([1.0, *wifi_values])
+    temperatures = [row.temperature for row in rows if row.temperature is not None]
+    average_temp = float(np.mean(temperatures)) if temperatures else 18.0
     full_x = feature_matrix(rows, max_wifi, average_temp, 0)
     future_rows = [
         EnergyRow(timestamp=rows[-1].timestamp + timedelta(hours=step), energy=0, temperature=average_temp, wifi=None)

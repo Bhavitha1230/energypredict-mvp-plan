@@ -112,12 +112,12 @@ export function analyzeEnergyRows(input: EnergyRow[]): ForecastResult {
     .sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp))
   if (rows.length < 24) throw new Error('Upload at least 24 hourly energy rows to train and evaluate a forecast.')
 
-  const maxWifi = Math.max(1, ...rows.map((row) => row.wifi ?? 0))
-  const observedTemps = rows.flatMap((row) => row.temperature === null ? [] : [row.temperature])
-  const averageTemp = observedTemps.length ? observedTemps.reduce((sum, value) => sum + value, 0) / observedTemps.length : 18
   const split = Math.max(12, Math.min(rows.length - 1, Math.floor(rows.length * 0.8)))
   const training = rows.slice(0, split)
   const holdout = rows.slice(split)
+  const maxWifi = Math.max(1, ...training.map((row) => row.wifi ?? 0))
+  const observedTemps = training.flatMap((row) => row.temperature === null ? [] : [row.temperature])
+  const averageTemp = observedTemps.length ? observedTemps.reduce((sum, value) => sum + value, 0) / observedTemps.length : 18
   const regression = fitLinear(training, maxWifi, averageTemp)
   const hourMeans = Array.from({ length: 24 }, (_, hour) => {
     const values = training.filter((row) => hourOf(row) === hour).map((row) => row.energy)
